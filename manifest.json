@@ -1,0 +1,74 @@
+{
+  "manifest_version": 3,
+  "name": "LiveSub KR - 실시간 스트리밍 AI 한국어 자막",
+  "short_name": "LiveSub KR",
+  "version": "1.0.0",
+  "description": "외국 라이브 스트리밍·영상의 오디오 및 기존 자막(CC)을 Gemini AI로 실시간 인식·번역하여 커스텀 한국어 자막으로 표시합니다.",
+  "permissions": [
+    "tabCapture",
+    "offscreen",
+    "storage",
+    "activeTab",
+    "scripting",
+    "sidePanel"
+  ],
+  "host_permissions": [
+    "https://generativelanguage.googleapis.com/*",
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "LiveSub KR - 실시간 한국어 자막 설정",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "options_ui": {
+    "page": "options/options.html",
+    "open_in_tab": true
+  },
+  "side_panel": {
+    "default_path": "sidepanel/sidepanel.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["shared/defaults.js", "content/content.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "commands": {
+    "toggle-subtitles": {
+      "suggested_key": {
+        "default": "Alt+S"
+      },
+      "description": "현재 탭 실시간 한국어 자막 켜기/끄기"
+    },
+    "toggle-bilingual": {
+      "suggested_key": {
+        "default": "Alt+B"
+      },
+      "description": "원문 + 한국어 이중 자막 전환"
+    }
+  },
+  "web_accessible_resources": [
+    {
+      "resources": ["icons/*"],
+      "matches": ["<all_urls>"]
+    }
+  ]
+}

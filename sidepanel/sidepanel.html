@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LiveSub KR - 자막 기록</title>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <header class="sp-header">
+    <div class="sp-title-row">
+      <div class="sp-brand">
+        <span class="sp-dot" id="statusDot"></span>
+        <h1>실시간 자막 기록</h1>
+      </div>
+      <span class="sp-count" id="countBadge">0줄</span>
+    </div>
+    <div class="sp-toolbar">
+      <input type="text" id="searchInput" placeholder="원문·번역 키워드 검색..." />
+      <label class="sp-autoscroll" title="새 자막이 올라오면 자동으로 맨 아래로 스크롤">
+        <input type="checkbox" id="autoScrollChk" checked />
+        <span>자동 스크롤</span>
+      </label>
+    </div>
+    <div class="sp-actions">
+      <button id="btnExportSrt" class="btn primary">.SRT 자막 저장</button>
+      <button id="btnExportTxt" class="btn">.TXT 대본 저장</button>
+      <button id="btnCopyAll" class="btn">전체 복사</button>
+      <button id="btnClear" class="btn danger">비우기</button>
+    </div>
+  </header>
+
+  <main class="sp-list" id="historyList">
+    <div class="sp-empty">아직 기록된 자막이 없습니다.<br />영상을 재생하고 자막을 켜면 실시간으로 기록됩니다.</div>
+  </main>
+
+  <div class="sp-toast" id="toast"></div>
+
+  <script src="../shared/defaults.js"></script>
+  <script src="sidepanel.js"></script>
+</body>
+</html>

@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LiveSub KR - 상세 자막 설정 및 실시간 미리보기</title>
+  <link rel="stylesheet" href="options.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="page-header">
+      <div class="brand-wrap">
+        <div class="logo-lg">KR</div>
+        <div>
+          <h1>LiveSub KR 상세 자막 스튜디오</h1>
+          <p>모든 설정은 변경 즉시 열려 있는 스트리밍 영상 자막에 실시간 반영됩니다.</p>
+        </div>
+      </div>
+      <div class="header-btns">
+        <button type="button" id="btnResetDefaults" class="btn outline">모든 스타일 기본값 복원</button>
+      </div>
+    </header>
+
+    <!-- 상단 고정: 실시간 인터랙티브 자막 미리보기 -->
+    <section class="preview-card">
+      <div class="preview-topbar">
+        <span>실시간 자막 미리보기 (마우스로 자막을 직접 드래그해보세요)</span>
+        <div class="preset-pills">
+          <button type="button" class="pill" data-preset="netflix">넷플릭스 시네마</button>
+          <button type="button" class="pill" data-preset="youtube">유튜브 클래식</button>
+          <button type="button" class="pill" data-preset="broadcast">방송용 투명 노란자막</button>
+          <button type="button" class="pill" data-preset="glass">모던 글래스</button>
+        </div>
+      </div>
+      <div class="video-mock" id="previewStage">
+        <div class="mock-scene-badge">LIVE · 1080p60 Foreign Stream Preview</div>
+        <div class="preview-sub-wrapper" id="previewWrapper">
+          <div class="preview-sub-box" id="previewBox">
+            <div id="previewPrimary">여러분 오늘 라이브 스트리밍에 오신 것을 환영합니다!</div>
+            <div id="previewSecondary">Welcome everyone to today's live stream broadcast!</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="settings-grid">
+      <!-- 카드 1: AI 번역 및 음성 인식 설정 -->
+      <section class="card">
+        <h2>1. Gemini AI 음성 인식 · 번역 설정</h2>
+
+        <div class="form-row">
+          <div class="lbl-wrap">
+            <label for="apiKey">Gemini API 키</label>
+            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio에서 발급 ↗</a>
+          </div>
+          <div class="flex-row">
+            <input type="password" id="apiKey" placeholder="AIzaSy..." />
+            <button type="button" id="btnTestKey" class="btn primary">연결 테스트</button>
+          </div>
+          <div id="keyStatus" class="hint-text">API 키는 외부 서버 전송 없이 내 브라우저 로컬 스토리지에만 안전하게 저장됩니다.</div>
+        </div>
+
+        <div class="form-row">
+          <label for="sourceMode">원본 자막 가져오기 모드</label>
+          <select id="sourceMode">
+            <option value="auto">자동 전환 (사이트 외국어 CC 자막이 있으면 번역, 없으면 오디오 실시간 인식)</option>
+            <option value="audio">오디오 실시간 음성 인식 전용 (자막 없는 해외 생방송/스트리밍)</option>
+            <option value="cc">사이트 기존 외국어 자막(CC) 감지 번역 전용 (토큰 절약)</option>
+          </select>
+        </div>
+
+        <div class="two-col">
+          <div class="form-row">
+            <label for="audioEngine">오디오 번역 엔진 방식</label>
+            <select id="audioEngine">
+              <option value="live-translate">초저지연 실시간 스트리밍 (Gemini 3.5 Live Translate)</option>
+              <option value="flash-chunk">VAD 문맥 청크 번역 (Gemini Flash REST)</option>
+            </select>
+          </div>
+
+          <div class="form-row">
+            <label for="flashModel">텍스트 CC 및 청크 번역 모델</label>
+            <select id="flashModel">
+              <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite (초고속 · 추천)</option>
+              <option value="gemini-3.8-flash">Gemini 3.8 Flash (고정밀 문맥 번역)</option>
+              <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (최신 멀티모달)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="form-row">
+            <label for="sourceLang">영상 원본 언어</label>
+            <select id="sourceLang">
+              <option value="auto">자동 언어 감지 (다국어 혼용 지원)</option>
+              <option value="en">영어 (English)</option>
+              <option value="ja">일본어 (日本語)</option>
+              <option value="zh">중국어 (中文)</option>
+              <option value="es">스페인어 (Español)</option>
+              <option value="fr">프랑스어 (Français)</option>
+              <option value="de">독일어 (Deutsch)</option>
+              <option value="ru">러시아어 (Русский)</option>
+              <option value="pt">포르투갈어 (Português)</option>
+              <option value="vi">베트남어 (Tiếng Việt)</option>
+              <option value="th">태국어 (ไทย)</option>
+            </select>
+          </div>
+
+          <div class="form-row">
+            <label for="ccFallbackDelaySec">자동 모드: CC 미감지 시 오디오 전환 대기 (<span id="ccFallbackVal">5</span>초)</label>
+            <input type="range" id="ccFallbackDelaySec" min="3" max="15" step="1" />
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="form-row">
+            <label for="chunkSeconds">청크 모드 음성 단위 길이 (<span id="chunkSecVal">3.2</span>초)</label>
+            <input type="range" id="chunkSeconds" min="2.0" max="6.0" step="0.2" />
+          </div>
+
+          <div class="form-row">
+            <label for="passthroughVolume">원본 영상 소리 볼륨 (<span id="volVal">100</span>%)</label>
+            <input type="range" id="passthroughVolume" min="0" max="100" step="5" />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <label for="contextHint">방송 주제 · 고유명사 · 말투 지침 (프롬프트 힌트)</label>
+          <input type="text" id="contextHint" placeholder="예: 리그오브레전드 대회 중계, 챔피언 이름은 한국 서버 공식 명칭 사용, 친근한 구어체" />
+        </div>
+
+        <div class="checks-wrap">
+          <label class="chk">
+            <input type="checkbox" id="hideNativeCC" />
+            <span>사이트 자체 원본 자막(CC) 화면에서 숨기기 (자막 겹침 방지)</span>
+          </label>
+          <label class="chk">
+            <input type="checkbox" id="playTranslatedAudio" />
+            <span>Live Translate 모드에서 한국어 AI 통역 음성도 함께 듣기 (실험 기능)</span>
+          </label>
+        </div>
+      </section>
+
+      <!-- 카드 2: 자막 디자인 · 레이아웃 커스텀 -->
+      <section class="card">
+        <h2>2. 자막 디자인 · 이중 자막 · 레이아웃</h2>
+
+        <div class="two-col">
+          <div class="form-row">
+            <label for="displayMode">표시 구성 (단축키 Alt+B)</label>
+            <select id="displayMode">
+              <option value="bilingual">원문 + 한국어 이중 자막</option>
+              <option value="ko-only">한국어 번역만 표시</option>
+              <option value="source-only">원문만 표시</option>
+            </select>
+          </div>
+
+          <div class="form-row">
+            <label for="bilingualOrder">이중 자막 배치 순서</label>
+            <select id="bilingualOrder">
+              <option value="ko-first">한국어 위 / 원문 아래</option>
+              <option value="source-first">원문 위 / 한국어 아래</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="form-row">
+            <label for="fontFamily">자막 폰트</label>
+            <select id="fontFamily"></select>
+          </div>
+
+          <div class="form-row">
+            <label for="koFontWeight">한국어 글자 굵기</label>
+            <select id="koFontWeight">
+              <option value="500">보통 (Medium 500)</option>
+              <option value="600">약간 굵게 (SemiBold 600)</option>
+              <option value="700">굵게 (Bold 700)</option>
+              <option value="800">매우 굵게 (ExtraBold 800)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="form-row">
+            <label for="koFontSize">한국어 글자 크기 (<span id="koSizeVal">26</span>px) 및 색상</label>
+            <div class="slider-color-row">
+              <input type="range" id="koFontSize" min="14" max="58" step="1" />
+              <input type="color" id="koColor" />
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label for="srcFontSize">원문 글자 크기 (<span id="srcSizeVal">17</span>px) 및 색상</label>
+            <div class="slider-color-row">
+              <input type="range" id="srcFontSize" min="11" max="42" step="1" />
+              <input type="color" id="srcColor" />
+            </div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="form-row">
+            <label for="bgOpacity">배경 불투명도 (<span id="bgOpacityVal">72</span>%) 및 배경색</label>
+            <div class="slider-color-row">
+              <input type="range" id="bgOpacity" min="0" max="100" step="1" />
+              <input type="color" id="bgColor" />
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label for="textOutline">글자 외곽선 · 그림자 효과</label>
+            <select id="textOutline">
+              <option value="shadow">부드러운 그림자</option>
+              <option value="outline">선명한 검은 외곽선</option>
+              <option value="heavy-outline">두꺼운 방송용 외곽선 (투명 배경 추천)</option>
+              <option value="none">외곽선/그림자 없음</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="form-row">
+            <label for="borderRadius">자막 박스 모서리 둥글기 (<span id="radiusVal">12</span>px)</label>
+            <input type="range" id="borderRadius" min="0" max="28" step="1" />
+          </div>
+
+          <div class="form-row">
+            <label for="maxBoxWidthPercent">자막 박스 최대 가로 폭 (<span id="widthVal">78</span>%)</label>
+            <input type="range" id="maxBoxWidthPercent" min="40" max="95" step="1" />
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="form-row">
+            <label for="paddingX">좌우 여백 (<span id="padXVal">20</span>px) / 상하 여백 (<span id="padYVal">12</span>px)</label>
+            <div class="flex-row">
+              <input type="range" id="paddingX" min="6" max="42" step="1" />
+              <input type="range" id="paddingY" min="4" max="28" step="1" />
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label for="autoHideSec">무음 시 자막 자동 숨김 (<span id="autoHideVal">7초</span>)</label>
+            <input type="range" id="autoHideSec" min="0" max="20" step="1" />
+          </div>
+        </div>
+
+        <div class="checks-wrap">
+          <label class="chk">
+            <input type="checkbox" id="backdropBlur" />
+            <span>자막 배경 유리 블러(Backdrop Blur) 효과 사용</span>
+          </label>
+          <label class="chk">
+            <input type="checkbox" id="showFloatingToolbar" />
+            <span>마우스를 자막 위에 올렸을 때 빠른 조절 미니 툴바 표시</span>
+          </label>
+          <label class="chk">
+            <input type="checkbox" id="lockPosition" />
+            <span>마우스 드래그 자막 위치 고정(잠금)</span>
+          </label>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div id="toast" class="toast">설정이 저장되었습니다</div>
+
+  <script src="../shared/defaults.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

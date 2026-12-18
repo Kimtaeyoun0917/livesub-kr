@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>LiveSub KR</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- 상단 헤더 -->
+    <header class="top-bar">
+      <div class="brand">
+        <div class="logo">KR</div>
+        <div>
+          <div class="title">LiveSub KR</div>
+          <div class="subtitle" id="statusText">대기 중 · 단축키 Alt+S</div>
+        </div>
+      </div>
+      <button id="btnOpenOptions" class="icon-btn" title="상세 설정 및 미리보기 열기">⚙ 상세설정</button>
+    </header>
+
+    <!-- 메인 시작/중지 버튼 -->
+    <section class="hero">
+      <button id="btnToggleSession" class="power-btn">
+        <span class="power-dot"></span>
+        <span id="btnToggleLabel">현재 탭 실시간 한국어 자막 시작</span>
+      </button>
+      <div id="errorBanner" class="banner hidden"></div>
+    </section>
+
+    <!-- 탭 네비게이션 -->
+    <nav class="tabs">
+      <button class="tab active" data-tab="tab-translate">번역 · 소스</button>
+      <button class="tab" data-tab="tab-style">자막 스타일</button>
+      <button class="tab" data-tab="tab-history">기록 · 저장</button>
+    </nav>
+
+    <!-- 탭 1: 번역 · 소스 -->
+    <section id="tab-translate" class="panel active">
+      <div class="field">
+        <div class="label-row">
+          <label for="apiKey">Gemini API 키</label>
+          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer" class="link">무료 키 발급 ↗</a>
+        </div>
+        <div class="input-group">
+          <input type="password" id="apiKey" placeholder="AIzaSy... 키 입력" autocomplete="off" />
+          <button id="btnToggleKey" class="mini-btn" type="button">보기</button>
+          <button id="btnTestKey" class="mini-btn accent" type="button">확인</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="sourceMode">자막 원본 가져오기 방식</label>
+        <select id="sourceMode">
+          <option value="auto">자동 전환 (기존 CC 자막 우선 + 없으면 오디오 인식)</option>
+          <option value="audio">오디오 실시간 음성 인식 전용 (라이브 방송 추천)</option>
+          <option value="cc">사이트 기존 외국어 자막(CC) 번역 전용</option>
+        </select>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label for="audioEngine">오디오 번역 엔진</label>
+          <select id="audioEngine">
+            <option value="live-translate">초저지연 스트리밍 (Live API)</option>
+            <option value="flash-chunk">문맥 청크 번역 (Flash)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="sourceLang">영상 원본 언어</label>
+          <select id="sourceLang">
+            <option value="auto">자동 감지</option>
+            <option value="en">영어 (English)</option>
+            <option value="ja">일본어 (日本語)</option>
+            <option value="zh">중국어 (中文)</option>
+            <option value="es">스페인어 (Español)</option>
+            <option value="fr">프랑스어 (Français)</option>
+            <option value="de">독일어 (Deutsch)</option>
+            <option value="ru">러시아어 (Русский)</option>
+            <option value="pt">포르투갈어</option>
+            <option value="vi">베트남어</option>
+            <option value="th">태국어</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="contextHint">방송 주제 / 고유명사 힌트 (선택)</label>
+        <input type="text" id="contextHint" placeholder="예: FPS 게임 방송, IT 키노트 발표, 반말/구어체 번역" />
+      </div>
+
+      <div class="check-row">
+        <label class="toggle-line">
+          <input type="checkbox" id="hideNativeCC" />
+          <span>사이트 원본 자막(CC) 화면에서 숨기기</span>
+        </label>
+      </div>
+    </section>
+
+    <!-- 탭 2: 자막 스타일 -->
+    <section id="tab-style" class="panel">
+      <div class="field">
+        <label>원클릭 스타일 프리셋</label>
+        <div class="preset-row">
+          <button type="button" class="chip" data-preset="netflix">넷플릭스</button>
+          <button type="button" class="chip" data-preset="youtube">유튜브</button>
+          <button type="button" class="chip" data-preset="broadcast">방송용 노란자막</button>
+          <button type="button" class="chip" data-preset="glass">모던 글래스</button>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label for="displayMode">자막 표시 구성 (Alt+B)</label>
+          <select id="displayMode">
+            <option value="bilingual">원문 + 한국어 이중 자막</option>
+            <option value="ko-only">한국어 번역만 표시</option>
+            <option value="source-only">원문만 표시</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="bilingualOrder">이중 자막 위·아래 순서</label>
+          <select id="bilingualOrder">
+            <option value="ko-first">한국어 위 / 원문 아래</option>
+            <option value="source-first">원문 위 / 한국어 아래</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="fontFamily">폰트 종류</label>
+        <select id="fontFamily"></select>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <div class="label-row">
+            <label for="koFontSize">한국어 크기</label>
+            <span id="koFontSizeVal" class="val-tag">26px</span>
+          </div>
+          <div class="color-slider">
+            <input type="range" id="koFontSize" min="14" max="54" step="1" />
+            <input type="color" id="koColor" title="한국어 글자 색상" />
+          </div>
+        </div>
+        <div class="field">
+          <div class="label-row">
+            <label for="srcFontSize">원문 크기</label>
+            <span id="srcFontSizeVal" class="val-tag">17px</span>
+          </div>
+          <div class="color-slider">
+            <input type="range" id="srcFontSize" min="11" max="38" step="1" />
+            <input type="color" id="srcColor" title="원문 글자 색상" />
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <div class="label-row">
+            <label for="bgOpacity">배경 투명도 (불투명율)</label>
+            <span id="bgOpacityVal" class="val-tag">72%</span>
+          </div>
+          <div class="color-slider">
+            <input type="range" id="bgOpacity" min="0" max="100" step="1" />
+            <input type="color" id="bgColor" title="자막 배경 색상" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="textOutline">글자 외곽선 · 그림자</label>
+          <select id="textOutline">
+            <option value="shadow">부드러운 그림자</option>
+            <option value="outline">선명한 외곽선</option>
+            <option value="heavy-outline">두꺼운 방송용 외곽선</option>
+            <option value="none">효과 없음</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="inline-actions">
+        <label class="toggle-line">
+          <input type="checkbox" id="lockPosition" />
+          <span>드래그 위치 잠금</span>
+        </label>
+        <button type="button" id="btnResetPosition" class="mini-btn">위치 하단 중앙 초기화</button>
+      </div>
+    </section>
+
+    <!-- 탭 3: 기록 · 저장 -->
+    <section id="tab-history" class="panel">
+      <div class="hist-summary">
+        <div>
+          <div class="hist-count" id="histCountText">저장된 자막 0줄</div>
+          <div class="hist-desc">시청 중 지나간 원문과 한국어 번역이 자동 기록됩니다.</div>
+        </div>
+      </div>
+
+      <div class="btn-stack">
+        <button type="button" id="btnOpenSidePanel" class="action-card primary">
+          <span>크롬 우측 사이드 패널로 실시간 기록 열기</span>
+          <span>➔</span>
+        </button>
+        <button type="button" id="btnOpenInpageHistory" class="action-card">
+          <span>영상 화면 위 플로팅 기록창 열기 (전체화면 지원)</span>
+          <span>➔</span>
+        </button>
+      </div>
+
+      <div class="grid-3">
+        <button type="button" id="btnDownloadSrt" class="mini-btn accent">.SRT 자막 저장</button>
+        <button type="button" id="btnDownloadTxt" class="mini-btn">.TXT 대본 저장</button>
+        <button type="button" id="btnClearHist" class="mini-btn danger">기록 비우기</button>
+      </div>
+    </section>
+  </div>
+
+  <script src="../shared/defaults.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
