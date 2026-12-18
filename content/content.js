@@ -11,8 +11,14 @@
   let shadow = null;
   let wrapperEl = null;
   let boxEl = null;
-  let primaryLineEl = null;
-  let secondaryLineEl = null;
+  let slot1El = null;
+  let slot1KoEl = null;
+  let slot1SrcEl = null;
+  let slot2El = null;
+  let slot2KoEl = null;
+  let slot2SrcEl = null;
+  let classicPrimaryEl = null;
+  let classicSecondaryEl = null;
   let statusBadgeEl = null;
   let toolbarEl = null;
   let historyDrawerEl = null;
@@ -28,13 +34,21 @@
   let drawerOpen = false;
   let cachedHistory = [];
 
-  // CC 감지 상태
+  // 2줄 고정 슬롯 & 읽기 큐 상태
+  let twoLineSlots = [null, null]; // [{ ko, src, placedAt }, { ko, src, placedAt }]
+  let incomingQueue = [];
+  let queueTimer = null;
+  let classicRendered = { source: '', translation: '', isFinal: true };
+
+  // CC 감지 및 롤링 자막 안정화 상태 (유튜브 자동자막 단어별 깜빡임 방지)
   let ccObserver = null;
   let ccPollInterval = null;
   let lastRawCcText = '';
-  let lastTranslatedCcSource = '';
-  let ccDebounceTimer = null;
+  let lastRawChangeAt = 0;
+  let committedCcTail = ''; // 이미 번역 확정된 최근 원문 텍스트 꼬리 (중복 번역 방지)
+  let ccStabilizeTimer = null;
   let ccReqSeq = 0;
+  let ccOrderChain = Promise.resolve();
 
   const CC_SELECTORS = [
     '.ytp-caption-window-container .ytp-caption-segment', // YouTube / YouTube Live
@@ -86,8 +100,12 @@
         gap: 6px;
         pointer-events: auto;
         user-select: none;
-        transition: opacity 0.18s ease;
-        max-width: 92vw;
+        transition: opacity 0.2s ease;
+        max-width: 94vw;
+      }
+      /* 고정 위치 모드: 상단 기준점을 고정하여 줄이 추가되어도 1줄의 Y좌표가 절대 흔들리지 않음 */
+      .ls-wrapper.fixed-anchor {
+        transform: translate(-50%, -50%);
       }
       .ls-wrapper.visible {
         display: flex;
@@ -104,7 +122,7 @@
         gap: 5px;
         padding: 4px 10px;
         border-radius: 999px;
-        background: rgba(15, 23, 42, 0.88);
+        background: rgba(15, 23, 42, 0.9);
         border: 1px solid rgba(148, 163, 184, 0.28);
         backdrop-filter: blur(8px);
         color: #F8FAFC;
@@ -168,13 +186,49 @@
       }
       .ls-box {
         cursor: grab;
-        text-align: center;
         word-break: keep-all;
         overflow-wrap: break-word;
-        transition: background-color 0.15s ease, opacity 0.2s ease;
+        transition: background-color 0.15s ease;
       }
       .ls-box:active {
         cursor: grabbing;
+      }
+      .ls-slots-container {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 6px;
+        width: 100%;
+      }
+      .ls-slot {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        width: 100%;
+        transition: opacity 0.14s ease;
+      }
+      .ls-slot.empty-slot {
+        opacity: 0;
+        pointer-events: none;
+      }
+      /* 1줄과 2줄을 시각적으로 미세하게 구분해 시선이 헷갈리지 않게 지원 */
+      .ls-slot-ko {
+        margin: 0;
+        padding: 0;
+        white-space: normal;
+      }
+      .ls-slot-src {
+        margin: 2px 0 0 0;
+        padding: 0;
+        white-space: normal;
+        opacity: 0.88;
+      }
+      .ls-slot-src.hidden-line {
+        display: none;
+      }
+      .ls-classic-wrap {
+        display: none;
+        flex-direction: column;
       }
       .ls-line-primary {
         margin: 0;
@@ -191,22 +245,8 @@
       .ls-line-primary:empty {
         display: none;
       }
-      .ls-streaming-dot {
-        display: inline-block;
-        width: 6px;
-        height: 6px;
-        margin-left: 5px;
-        border-radius: 50%;
-        background: #38BDF8;
-        vertical-align: middle;
-        animation: lsPulse 1s infinite ease-in-out;
-      }
-      @keyframes lsPulse {
-        0%, 100% { opacity: 0.35; transform: scale(0.85); }
-        50% { opacity: 1; transform: scale(1.15); }
-      }
 
-      /* 인페이지 플로팅 자막 히스토리 패널 (전체화면에서도 동작) */
+      /* 인페이지 플로팅 자막 히스토리 패널 */
       .ls-drawer {
         position: fixed;
         top: 16px;
@@ -325,6 +365,18 @@
     statusBadgeEl.className = 'ls-badge';
     statusBadgeEl.textContent = 'LIVE 자막';
 
+    const btnTwoLine = createToolbarBtn('2줄고정', '2줄 고정 박스 모드 전환 (순차채움 → 롤업 → 단일)', async () => {
+      const order = ['page', 'rollup', 'classic'];
+      const curIdx = order.indexOf(settings.twoLineMode || 'page');
+      const nextMode = order[(curIdx + 1) % order.length];
+      settings = await Shared.saveSettings({
+        twoLineMode: nextMode,
+        fixedBoxMode: nextMode !== 'classic' ? true : settings.fixedBoxMode
+      });
+      applySettingsToOverlay();
+    });
+    btnTwoLine.dataset.role = 'twoline';
+
     const btnBilingual = createToolbarBtn('한/원', '원문+한국어 이중 자막 켜기/끄기', async () => {
       const next = settings.displayMode === 'bilingual' ? 'ko-only' : 'bilingual';
       settings = await Shared.saveSettings({ displayMode: next });
@@ -347,7 +399,7 @@
     });
 
     const btnResetPos = createToolbarBtn('중앙', '자막 위치 하단 중앙으로 초기화', async () => {
-      settings = await Shared.saveSettings({ posXPercent: 50, posYPercent: 86 });
+      settings = await Shared.saveSettings({ posXPercent: 50, posYPercent: 84 });
       applySettingsToOverlay();
     });
 
@@ -367,6 +419,7 @@
 
     toolbarEl.append(
       statusBadgeEl,
+      btnTwoLine,
       btnBilingual,
       btnSmaller,
       btnLarger,
@@ -376,17 +429,43 @@
       btnStop
     );
 
-    // 자막 본문 박스
+    // 자막 본문 박스 (2줄 고정 슬롯 + 클래식 모드 겸용)
     boxEl = document.createElement('div');
     boxEl.className = 'ls-box';
 
-    primaryLineEl = document.createElement('div');
-    primaryLineEl.className = 'ls-line-primary';
+    const slotsWrap = document.createElement('div');
+    slotsWrap.className = 'ls-slots-container';
+    slotsWrap.dataset.role = 'slots-wrap';
 
-    secondaryLineEl = document.createElement('div');
-    secondaryLineEl.className = 'ls-line-secondary';
+    slot1El = document.createElement('div');
+    slot1El.className = 'ls-slot empty-slot';
+    slot1KoEl = document.createElement('div');
+    slot1KoEl.className = 'ls-slot-ko';
+    slot1SrcEl = document.createElement('div');
+    slot1SrcEl.className = 'ls-slot-src';
+    slot1El.append(slot1KoEl, slot1SrcEl);
 
-    boxEl.append(primaryLineEl, secondaryLineEl);
+    slot2El = document.createElement('div');
+    slot2El.className = 'ls-slot empty-slot';
+    slot2KoEl = document.createElement('div');
+    slot2KoEl.className = 'ls-slot-ko';
+    slot2SrcEl = document.createElement('div');
+    slot2SrcEl.className = 'ls-slot-src';
+    slot2El.append(slot2KoEl, slot2SrcEl);
+
+    slotsWrap.append(slot1El, slot2El);
+
+    const classicWrap = document.createElement('div');
+    classicWrap.className = 'ls-classic-wrap';
+    classicWrap.dataset.role = 'classic-wrap';
+
+    classicPrimaryEl = document.createElement('div');
+    classicPrimaryEl.className = 'ls-line-primary';
+    classicSecondaryEl = document.createElement('div');
+    classicSecondaryEl.className = 'ls-line-secondary';
+    classicWrap.append(classicPrimaryEl, classicSecondaryEl);
+
+    boxEl.append(slotsWrap, classicWrap);
     wrapperEl.append(toolbarEl, boxEl);
 
     // 인페이지 히스토리 드로어
@@ -412,7 +491,6 @@
     historyListEl = historyDrawerEl.querySelector('.ls-drawer-list');
 
     historySearchInput.addEventListener('input', () => renderHistoryDrawerList());
-    // 키 입력이 유튜브 단축키(스페이스바, F, M 등)로 전파되지 않도록 차단
     historySearchInput.addEventListener('keydown', (e) => e.stopPropagation());
     historySearchInput.addEventListener('keyup', (e) => e.stopPropagation());
 
@@ -470,7 +548,6 @@
 
     if (fsEl) {
       if (fsEl.tagName === 'VIDEO') {
-        // 순수 <video> 태그가 직접 전체화면인 경우 Top-Layer Popover 활용
         if (hostEl.parentElement !== document.body) {
           document.body.appendChild(hostEl);
         }
@@ -479,7 +556,6 @@
           hostEl.showPopover();
         } catch (_) {}
       } else {
-        // 유튜브, 트위치, 넷플릭스 등 플레이어 컨테이너 전체화면: 해당 컨테이너 내부로 이동
         try {
           if (hostEl.hasAttribute('popover')) {
             hostEl.hidePopover?.();
@@ -538,7 +614,7 @@
       const newCenterY = e.clientY - dragOffset.y;
 
       const xPct = Math.min(94, Math.max(6, (newCenterX / vw) * 100));
-      const yPct = Math.min(95, Math.max(5, (newCenterY / vh) * 100));
+      const yPct = Math.min(94, Math.max(6, (newCenterY / vh) * 100));
 
       settings.posXPercent = Number(xPct.toFixed(2));
       settings.posYPercent = Number(yPct.toFixed(2));
@@ -563,46 +639,272 @@
     boxEl.addEventListener('pointercancel', finishDrag);
   }
 
-  // ==================== 스타일 및 설정 실시간 반영 ====================
-  let currentRendered = {
-    source: '',
-    translation: '',
-    isFinal: true
-  };
+  // ==================== 2줄 고정 박스 분절 & 슬롯 스케줄러 ====================
+  function computeMaxCharsPerLine() {
+    const koSize = Number(settings.koFontSize || 26);
+    const padX = Number(settings.paddingX || 20);
+    const boxW = settings.fixedBoxMode !== false
+      ? Math.min(Number(settings.fixedBoxWidthPx || 700), window.innerWidth * 0.92)
+      : window.innerWidth * (Number(settings.maxBoxWidthPercent || 78) / 100);
+    const usablePx = Math.max(220, boxW - padX * 2);
+    // 한글/공백 혼합 평균 글자 폭 (~0.90em) 기준 한 줄 수용 글자 수 계산
+    return Math.max(14, Math.floor(usablePx / (koSize * 0.91)));
+  }
 
+  // 긴 번역문이 한 번에 들어와도 1줄 분량씩 자연스러운 어절 단위로 쪼개어 1줄 → 2줄 순서로 채움
+  function splitTextIntoOneLineSegments(koText, srcText) {
+    const ko = (koText || '').trim();
+    const src = (srcText || '').trim();
+    const limit = computeMaxCharsPerLine();
+
+    if (!ko && !src) return [];
+    const mainText = ko || src;
+    if (mainText.length <= limit + 2) {
+      return [{ ko: ko || src, src: ko ? src : '' }];
+    }
+
+    const segments = [];
+    let remainKo = mainText;
+    let remainSrc = ko ? src : '';
+
+    while (remainKo.length > 0) {
+      if (remainKo.length <= limit + 2) {
+        segments.push({ ko: remainKo.trim(), src: remainSrc.trim() });
+        break;
+      }
+
+      // limit 안쪽에서 가장 자연스러운 공백/쉼표/문장부호 위치 탐색
+      let cut = -1;
+      const searchSlice = remainKo.slice(0, limit + 1);
+      const punctIdx = Math.max(
+        searchSlice.lastIndexOf('. '),
+        searchSlice.lastIndexOf('? '),
+        searchSlice.lastIndexOf('! '),
+        searchSlice.lastIndexOf(', ')
+      );
+      if (punctIdx >= Math.floor(limit * 0.45)) {
+        cut = punctIdx + 2;
+      } else {
+        const spaceIdx = searchSlice.lastIndexOf(' ');
+        if (spaceIdx >= Math.floor(limit * 0.4)) {
+          cut = spaceIdx + 1;
+        } else {
+          cut = limit;
+        }
+      }
+
+      const headKo = remainKo.slice(0, cut).trim();
+      const ratio = cut / remainKo.length;
+      remainKo = remainKo.slice(cut).trimStart();
+
+      let headSrc = '';
+      if (remainSrc) {
+        const approx = Math.floor(remainSrc.length * ratio);
+        const sp = remainSrc.indexOf(' ', approx);
+        const spPrev = remainSrc.lastIndexOf(' ', approx);
+        const splitSrcAt =
+          spPrev > 0 && approx - spPrev <= 12
+            ? spPrev
+            : sp > 0 && sp - approx <= 12
+            ? sp
+            : approx;
+        headSrc = remainSrc.slice(0, splitSrcAt).trim();
+        remainSrc = remainSrc.slice(splitSrcAt).trimStart();
+      }
+
+      if (headKo) {
+        segments.push({ ko: headKo, src: headSrc });
+      }
+    }
+
+    return segments;
+  }
+
+  function enqueueTwoLineSegments(segments) {
+    if (!segments || segments.length === 0) return;
+    for (const seg of segments) {
+      // 직전 슬롯과 완전히 동일한 문장이 중복 도착하면 무시
+      const lastQueued = incomingQueue[incomingQueue.length - 1];
+      const lastOnScreen = twoLineSlots[1] || twoLineSlots[0];
+      if (lastQueued && lastQueued.ko === seg.ko) continue;
+      if (!lastQueued && lastOnScreen && lastOnScreen.ko === seg.ko) continue;
+      incomingQueue.push(seg);
+    }
+    // 큐가 너무 많이 밀리면(빠른 수다 방송) 오래된 대기열을 정리해 실시간 싱크 유지
+    if (incomingQueue.length > 6) {
+      incomingQueue = incomingQueue.slice(incomingQueue.length - 4);
+    }
+    processTwoLineQueue();
+  }
+
+  function processTwoLineQueue() {
+    if (queueTimer) {
+      clearTimeout(queueTimer);
+      queueTimer = null;
+    }
+    if (incomingQueue.length === 0) return;
+
+    const now = Date.now();
+    const baseHold = Math.max(500, Number(settings.minLineHoldMs ?? 1400));
+    // 대기열이 쌓여 있으면 읽기 지연을 줄여 밀림 방지
+    const effectiveHold = incomingQueue.length >= 3 ? Math.min(650, baseHold * 0.5) : baseHold;
+
+    // 1) 1줄(슬롯 0)이 비어 있으면 즉시 1줄에 고정!
+    if (!twoLineSlots[0]) {
+      const next = incomingQueue.shift();
+      twoLineSlots[0] = { ...next, placedAt: now };
+      twoLineSlots[1] = null;
+      renderOverlayLines();
+      scheduleAutoHide();
+
+      // 같은 문장에서 분할된 두 번째 줄이 대기 중이면 0.25초 뒤 자연스럽게 2줄에 채움
+      if (incomingQueue.length > 0) {
+        queueTimer = setTimeout(processTwoLineQueue, 260);
+      }
+      return;
+    }
+
+    // 2) 1줄은 차 있고 2줄(슬롯 1)이 비어 있으면 -> 1줄은 그대로 고정한 채 2줄에 채움!
+    if (!twoLineSlots[1]) {
+      const next = incomingQueue.shift();
+      twoLineSlots[1] = { ...next, placedAt: now };
+      renderOverlayLines();
+      scheduleAutoHide();
+
+      if (incomingQueue.length > 0) {
+        queueTimer = setTimeout(processTwoLineQueue, effectiveHold);
+      }
+      return;
+    }
+
+    // 3) 1줄과 2줄이 모두 차 있는 상태에서 새 줄이 도착한 경우:
+    //    사용자가 2줄째 자막을 읽을 수 있도록 최소 유지 시간(effectiveHold) 보장
+    const elapsedSinceLine2 = now - (twoLineSlots[1].placedAt || 0);
+    if (elapsedSinceLine2 < effectiveHold) {
+      queueTimer = setTimeout(processTwoLineQueue, effectiveHold - elapsedSinceLine2);
+      return;
+    }
+
+    const next = incomingQueue.shift();
+    if (settings.twoLineMode === 'rollup') {
+      // 롤업 모드: 이미 고정된 2줄째가 1줄로 올라가고 새 자막이 2줄에 고정
+      twoLineSlots[0] = { ...twoLineSlots[1], placedAt: now };
+      twoLineSlots[1] = { ...next, placedAt: now };
+    } else {
+      // 기본 페이지 순차 채움 모드('page'): 새 페이지의 1줄을 먼저 고정하고 2줄은 비워둠
+      twoLineSlots[0] = { ...next, placedAt: now };
+      twoLineSlots[1] = null;
+    }
+
+    renderOverlayLines();
+    scheduleAutoHide();
+
+    if (incomingQueue.length > 0) {
+      const nextDelay = twoLineSlots[1] === null ? 280 : effectiveHold;
+      queueTimer = setTimeout(processTwoLineQueue, nextDelay);
+    }
+  }
+
+  function scheduleAutoHide() {
+    if (autoHideTimer) {
+      clearTimeout(autoHideTimer);
+      autoHideTimer = null;
+    }
+    const hideSec = Number(settings.autoHideSec ?? 8);
+    if (hideSec > 0) {
+      autoHideTimer = setTimeout(() => {
+        if (!wrapperEl) return;
+        twoLineSlots = [null, null];
+        classicRendered = { source: '', translation: '', isFinal: true };
+        renderOverlayLines();
+        // 고정 박스 모드에서도 오랫동안 말이 없으면 박스 배경을 부드럽게 투명 처리
+        wrapperEl.style.opacity = '0';
+      }, hideSec * 1000);
+    }
+  }
+
+  // ==================== 스타일 및 레이아웃 실시간 반영 ====================
   function applySettingsToOverlay() {
     if (!wrapperEl || !boxEl) return;
 
+    const isTwoLine = (settings.twoLineMode || 'page') !== 'classic';
+    const isFixedBox = settings.fixedBoxMode !== false || isTwoLine;
+
     wrapperEl.style.left = `${settings.posXPercent ?? 50}%`;
-    wrapperEl.style.top = `${settings.posYPercent ?? 86}%`;
-    wrapperEl.style.width = 'max-content';
-    wrapperEl.style.maxWidth = `${settings.maxBoxWidthPercent ?? 78}vw`;
+    wrapperEl.style.top = `${settings.posYPercent ?? 84}%`;
+    wrapperEl.classList.toggle('fixed-anchor', isFixedBox);
     wrapperEl.classList.toggle('locked', Boolean(settings.lockPosition));
 
+    if (isFixedBox) {
+      const targetPx = Number(settings.fixedBoxWidthPx || 700);
+      wrapperEl.style.width = `min(${targetPx}px, 92vw)`;
+      wrapperEl.style.maxWidth = '92vw';
+      boxEl.style.width = '100%';
+    } else {
+      wrapperEl.style.width = 'max-content';
+      wrapperEl.style.maxWidth = `${settings.maxBoxWidthPercent ?? 78}vw`;
+      boxEl.style.width = 'auto';
+    }
+
     toolbarEl.classList.toggle('hidden-bar', !settings.showFloatingToolbar);
+
+    const twoLineBtn = toolbarEl.querySelector('[data-role="twoline"]');
+    if (twoLineBtn) {
+      const mode = settings.twoLineMode || 'page';
+      twoLineBtn.classList.toggle('active', mode !== 'classic');
+      twoLineBtn.textContent =
+        mode === 'page' ? '2줄순차' : mode === 'rollup' ? '2줄롤업' : '단일박스';
+    }
 
     const bilingualBtn = toolbarEl.querySelector('[data-role="bilingual"]');
     if (bilingualBtn) {
       bilingualBtn.classList.toggle('active', settings.displayMode === 'bilingual');
     }
+
     const lockBtn = toolbarEl.querySelector('[data-role="lock"]');
     if (lockBtn) {
       lockBtn.classList.toggle('active', Boolean(settings.lockPosition));
       lockBtn.textContent = settings.lockPosition ? '잠김' : '잠금';
     }
 
+    const koSize = Number(settings.koFontSize ?? 26);
+    const srcSize = Number(settings.srcFontSize ?? 17);
+    const lh = Number(settings.lineHeight ?? 1.4);
+    const padX = Number(settings.paddingX ?? 20);
+    const padY = Number(settings.paddingY ?? 12);
+
     boxEl.style.fontFamily = settings.fontFamily;
     boxEl.style.backgroundColor = Shared.hexToRgba(settings.bgColor, settings.bgOpacity);
     boxEl.style.backdropFilter =
       settings.backdropBlur && Number(settings.bgOpacity) > 0.03 ? 'blur(10px)' : 'none';
     boxEl.style.borderRadius = `${settings.borderRadius ?? 12}px`;
-    boxEl.style.padding = `${settings.paddingY ?? 12}px ${settings.paddingX ?? 20}px`;
-    boxEl.style.lineHeight = String(settings.lineHeight ?? 1.4);
+    boxEl.style.padding = `${padY}px ${padX}px`;
+    boxEl.style.lineHeight = String(lh);
     boxEl.style.textShadow = Shared.getTextShadowCss(settings.textOutline);
     boxEl.style.cursor = settings.lockPosition ? 'default' : 'grab';
+    boxEl.style.textAlign = isFixedBox ? (settings.boxTextAlign || 'left') : 'center';
+
+    // 각 슬롯의 최소 높이를 고정해 1줄만 있을 때와 2줄이 찼을 때 박스 높이가 1px도 변하지 않게 유지!
+    const singleSlotHeightPx =
+      settings.displayMode === 'bilingual'
+        ? Math.ceil(koSize * lh + srcSize * lh + 3)
+        : Math.ceil(koSize * lh);
+
+    [slot1El, slot2El].forEach((slotEl) => {
+      if (slotEl) {
+        slotEl.style.minHeight = `${singleSlotHeightPx}px`;
+      }
+    });
+
+    const slotsWrap = boxEl.querySelector('[data-role="slots-wrap"]');
+    const classicWrap = boxEl.querySelector('[data-role="classic-wrap"]');
+    if (slotsWrap && classicWrap) {
+      slotsWrap.style.display = isTwoLine ? 'flex' : 'none';
+      classicWrap.style.display = isTwoLine ? 'none' : 'flex';
+    }
 
     updateNativeCcVisibility();
-    renderTextLines();
+    renderOverlayLines();
   }
 
   function updateNativeCcVisibility() {
@@ -611,7 +913,6 @@
       if (!hideNativeStyleEl) {
         hideNativeStyleEl = document.createElement('style');
         hideNativeStyleEl.id = 'livesub-kr-hide-native-cc';
-        // display:none 대신 opacity:0을 사용하여 사이트 플레이어가 자막 DOM 텍스트 갱신을 멈추지 않도록 보장
         hideNativeStyleEl.textContent = `
           .ytp-caption-window-container,
           .player-captions-container,
@@ -632,74 +933,114 @@
     }
   }
 
-  function renderTextLines() {
-    if (!primaryLineEl || !secondaryLineEl) return;
+  function renderSlotDom(slotContainer, koEl, srcEl, data) {
+    const koSize = `${settings.koFontSize ?? 26}px`;
+    const koWeight = String(settings.koFontWeight ?? '700');
+    const koColor = settings.koColor || '#FFFFFF';
+    const srcSize = `${settings.srcFontSize ?? 17}px`;
+    const srcColor = settings.srcColor || '#CBD5E1';
 
-    const ko = (currentRendered.translation || '').trim();
-    const src = (currentRendered.source || '').trim();
+    koEl.style.fontSize = koSize;
+    koEl.style.fontWeight = koWeight;
+    koEl.style.color = koColor;
+    srcEl.style.fontSize = srcSize;
+    srcEl.style.fontWeight = '500';
+    srcEl.style.color = srcColor;
 
-    if (!ko && !src) {
-      primaryLineEl.textContent = '';
-      secondaryLineEl.textContent = '';
+    if (!data || (!data.ko && !data.src)) {
+      // 빈 줄일 때도 줄 높이를 정확히 차지하도록 줄바꿈 없는 공백(\u00A0) 유지 + opacity:0 처리
+      slotContainer.classList.add('empty-slot');
+      koEl.textContent = '\u00A0';
+      if (settings.displayMode === 'bilingual') {
+        srcEl.classList.remove('hidden-line');
+        srcEl.textContent = '\u00A0';
+      } else {
+        srcEl.classList.add('hidden-line');
+        srcEl.textContent = '';
+      }
       return;
     }
 
-    const koStyle = {
-      fontSize: `${settings.koFontSize ?? 26}px`,
-      fontWeight: String(settings.koFontWeight ?? '700'),
-      color: settings.koColor || '#FFFFFF'
-    };
-    const srcStyle = {
-      fontSize: `${settings.srcFontSize ?? 17}px`,
-      fontWeight: '500',
-      color: settings.srcColor || '#CBD5E1'
-    };
-
-    const assignLine = (el, text, st, showDot = false) => {
-      el.style.fontSize = st.fontSize;
-      el.style.fontWeight = st.fontWeight;
-      el.style.color = st.color;
-      el.textContent = text;
-      if (showDot && text) {
-        const dot = document.createElement('span');
-        dot.className = 'ls-streaming-dot';
-        el.appendChild(dot);
-      }
-    };
-
-    const streaming = !currentRendered.isFinal;
+    slotContainer.classList.remove('empty-slot');
 
     if (settings.displayMode === 'ko-only') {
-      assignLine(primaryLineEl, ko || src, koStyle, streaming);
-      assignLine(secondaryLineEl, '', srcStyle, false);
+      koEl.textContent = data.ko || data.src;
+      srcEl.classList.add('hidden-line');
+      srcEl.textContent = '';
     } else if (settings.displayMode === 'source-only') {
-      assignLine(primaryLineEl, src || ko, srcStyle, streaming);
-      assignLine(secondaryLineEl, '', koStyle, false);
+      koEl.style.fontSize = srcSize;
+      koEl.style.color = srcColor;
+      koEl.textContent = data.src || data.ko;
+      srcEl.classList.add('hidden-line');
+      srcEl.textContent = '';
     } else {
-      // 이중 자막 (bilingual)
-      const showBoth = src && ko && src !== ko;
-      if (!showBoth) {
-        assignLine(primaryLineEl, ko || src, koStyle, streaming);
-        assignLine(secondaryLineEl, '', srcStyle, false);
-      } else if (settings.bilingualOrder === 'source-first') {
-        assignLine(primaryLineEl, src, srcStyle, false);
-        assignLine(secondaryLineEl, ko, koStyle, streaming);
+      // 원문 + 한국어 이중 자막
+      srcEl.classList.remove('hidden-line');
+      const hasDistinctSrc = data.src && data.src !== data.ko;
+      if (settings.bilingualOrder === 'source-first') {
+        koEl.style.fontSize = srcSize;
+        koEl.style.fontWeight = '500';
+        koEl.style.color = srcColor;
+        koEl.textContent = hasDistinctSrc ? data.src : '\u00A0';
+
+        srcEl.style.fontSize = koSize;
+        srcEl.style.fontWeight = koWeight;
+        srcEl.style.color = koColor;
+        srcEl.textContent = data.ko || data.src;
       } else {
-        assignLine(primaryLineEl, ko, koStyle, streaming);
-        assignLine(secondaryLineEl, src, srcStyle, false);
+        koEl.textContent = data.ko || data.src;
+        srcEl.textContent = hasDistinctSrc ? data.src : '\u00A0';
       }
     }
   }
 
+  function renderOverlayLines() {
+    if (!slot1El || !slot2El) return;
+    const isTwoLine = (settings.twoLineMode || 'page') !== 'classic';
+
+    if (isTwoLine) {
+      renderSlotDom(slot1El, slot1KoEl, slot1SrcEl, twoLineSlots[0]);
+      renderSlotDom(slot2El, slot2KoEl, slot2SrcEl, twoLineSlots[1]);
+      return;
+    }
+
+    // 단일 가변/고정 박스 모드 ('classic')
+    const ko = (classicRendered.translation || '').trim();
+    const src = (classicRendered.source || '').trim();
+    classicPrimaryEl.style.fontSize = `${settings.koFontSize ?? 26}px`;
+    classicPrimaryEl.style.fontWeight = String(settings.koFontWeight ?? '700');
+    classicPrimaryEl.style.color = settings.koColor || '#FFFFFF';
+    classicSecondaryEl.style.fontSize = `${settings.srcFontSize ?? 17}px`;
+    classicSecondaryEl.style.fontWeight = '500';
+    classicSecondaryEl.style.color = settings.srcColor || '#CBD5E1';
+
+    if (settings.displayMode === 'ko-only') {
+      classicPrimaryEl.textContent = ko || src;
+      classicSecondaryEl.textContent = '';
+    } else if (settings.displayMode === 'source-only') {
+      classicPrimaryEl.textContent = src || ko;
+      classicSecondaryEl.textContent = '';
+    } else if (settings.bilingualOrder === 'source-first' && src && src !== ko) {
+      classicPrimaryEl.style.fontSize = `${settings.srcFontSize ?? 17}px`;
+      classicPrimaryEl.style.color = settings.srcColor || '#CBD5E1';
+      classicSecondaryEl.style.fontSize = `${settings.koFontSize ?? 26}px`;
+      classicSecondaryEl.style.color = settings.koColor || '#FFFFFF';
+      classicPrimaryEl.textContent = src;
+      classicSecondaryEl.textContent = ko;
+    } else {
+      classicPrimaryEl.textContent = ko || src;
+      classicSecondaryEl.textContent = src && src !== ko ? src : '';
+    }
+  }
+
   function showSubtitle({ source, translation, isFinal = true, origin = 'audio' }) {
+    // 단어별 깜빡임 방지(stablePhraseMode)가 켜져 있으면 미완성 조각(isFinal:false)은 화면에 흔들며 그리지 않음
+    if (settings.stablePhraseMode !== false && !isFinal) {
+      return;
+    }
+
     ensureOverlayDom();
     mountHostToCurrentFullscreenOrBody();
-
-    currentRendered = {
-      source: source || '',
-      translation: translation || '',
-      isFinal
-    };
 
     if (origin === 'cc') {
       setStatusBadge('cc', 'CC 자막 번역');
@@ -707,27 +1048,23 @@
       setStatusBadge('active', 'LIVE 오디오');
     }
 
-    renderTextLines();
     wrapperEl.classList.add('visible');
     wrapperEl.style.opacity = '1';
 
-    if (autoHideTimer) {
-      clearTimeout(autoHideTimer);
-      autoHideTimer = null;
-    }
-    const hideSec = Number(settings.autoHideSec ?? 7);
-    if (hideSec > 0 && isFinal) {
-      autoHideTimer = setTimeout(() => {
-        if (wrapperEl) {
-          wrapperEl.style.opacity = '0.0';
-          setTimeout(() => {
-            if (wrapperEl && wrapperEl.style.opacity === '0') {
-              currentRendered = { source: '', translation: '', isFinal: true };
-              renderTextLines();
-            }
-          }, 220);
-        }
-      }, hideSec * 1000);
+    const isTwoLine = (settings.twoLineMode || 'page') !== 'classic';
+    if (isTwoLine) {
+      const segments = splitTextIntoOneLineSegments(translation, source);
+      enqueueTwoLineSegments(segments);
+    } else {
+      classicRendered = {
+        source: source || '',
+        translation: translation || '',
+        isFinal
+      };
+      renderOverlayLines();
+      if (isFinal) {
+        scheduleAutoHide();
+      }
     }
   }
 
@@ -745,24 +1082,23 @@
     mountHostToCurrentFullscreenOrBody();
     setStatusBadge(level, level === 'error' ? '오류' : level === 'cc' ? 'CC 번역' : 'LIVE 자막');
 
-    // 아직 아무 자막이 없을 때 안내 문구로 잠깐 표시
-    if (!currentRendered.translation && !currentRendered.source) {
-      currentRendered = {
-        source: '',
-        translation: message,
-        isFinal: true
-      };
-      renderTextLines();
+    const hasActiveLines = Boolean(twoLineSlots[0] || twoLineSlots[1] || classicRendered.translation);
+    if (!hasActiveLines) {
+      twoLineSlots[0] = { ko: message, src: '', placedAt: Date.now() };
+      twoLineSlots[1] = null;
+      classicRendered = { source: '', translation: message, isFinal: true };
+      renderOverlayLines();
       wrapperEl.classList.add('visible');
       wrapperEl.style.opacity = '1';
 
       if (statusFadeTimer) clearTimeout(statusFadeTimer);
       statusFadeTimer = setTimeout(() => {
-        if (currentRendered.translation === message) {
-          currentRendered = { source: '', translation: '', isFinal: true };
-          renderTextLines();
+        if (twoLineSlots[0]?.ko === message && !twoLineSlots[1]) {
+          twoLineSlots[0] = null;
+          classicRendered = { source: '', translation: '', isFinal: true };
+          renderOverlayLines();
         }
-      }, 4000);
+      }, 3600);
     }
   }
 
@@ -797,7 +1133,6 @@
       return;
     }
 
-    // 최신 항목까지 스크롤하되 시간순 표시
     const recent = items.slice(-200);
     for (const item of recent) {
       const card = document.createElement('div');
@@ -839,15 +1174,13 @@
     historyListEl.scrollTop = historyListEl.scrollHeight;
   }
 
-  // ==================== 사이트 자체 외국어 자막(CC) 실시간 감지 ====================
+  // ==================== 사이트 외국어 자막(CC) 구절 안정화 감지기 ====================
   function extractPageCaptionText() {
-    // 1. 주요 스트리밍 플랫폼 자막 DOM 탐색
     for (const selector of CC_SELECTORS) {
       const nodes = document.querySelectorAll(selector);
       if (nodes && nodes.length > 0) {
         const parts = [];
         nodes.forEach((node) => {
-          // 우리 자체 오버레이는 Shadow DOM 내부이지만 안전을 위해 제외 확인
           if (hostEl && hostEl.contains(node)) return;
           const t = (node.textContent || '').trim();
           if (t) parts.push(t);
@@ -857,7 +1190,6 @@
       }
     }
 
-    // 2. 표준 HTML5 <video> textTracks activeCues 탐색
     const videos = document.querySelectorAll('video');
     for (const video of videos) {
       if (!video.textTracks) continue;
@@ -878,61 +1210,158 @@
     return '';
   }
 
+  // 유튜브 롤링 자동자막에서 이미 번역·확정된 앞부분(suffix-of-committed == prefix-of-raw)을 제거하고 새로 추가된 구절만 추출!
+  function stripCommittedCcOverlap(rawText) {
+    if (!committedCcTail) return rawText;
+    const prevLower = committedCcTail.toLowerCase();
+    const rawLower = rawText.toLowerCase();
+
+    if (rawLower === prevLower) return '';
+    // 이미 확정된 문장의 일부만 화면에 남아있는 경우 무시
+    if (prevLower.endsWith(rawLower)) return '';
+
+    const maxOverlap = Math.min(prevLower.length, rawLower.length);
+    for (let len = maxOverlap; len >= 4; len--) {
+      if (prevLower.slice(prevLower.length - len) === rawLower.slice(0, len)) {
+        return rawText.slice(len).trim();
+      }
+    }
+    return rawText;
+  }
+
+  function rememberCommittedCc(textChunk) {
+    if (!textChunk) return;
+    committedCcTail = `${committedCcTail} ${textChunk}`.replace(/\s+/g, ' ').trim();
+    if (committedCcTail.length > 220) {
+      committedCcTail = committedCcTail.slice(committedCcTail.length - 220);
+    }
+  }
+
+  function isPhraseReadyForCommit(uncommitted) {
+    if (!uncommitted) return false;
+    // 문장 부호로 끝났고 최소 길이가 확보된 경우 즉시 확정
+    if (uncommitted.length >= 12 && /[.?!。？！]$/.test(uncommitted)) {
+      return true;
+    }
+    const spaceWords = uncommitted.split(/\s+/).filter(Boolean);
+    // 영어/유럽어: 9단어 이상 쌓이면 읽기 좋은 1줄 구절로 확정
+    if (spaceWords.length >= 9) {
+      return true;
+    }
+    // 일본어/중국어(띄어쓰기 적은 언어): 24자 이상 쌓이면 1줄 구절로 확정
+    const nonSpaceLen = uncommitted.replace(/\s+/g, '').length;
+    if (spaceWords.length <= 2 && nonSpaceLen >= 24) {
+      return true;
+    }
+    return false;
+  }
+
   function checkAndTranslatePageCc() {
-    if (!sessionRunning) return;
-    if (settings.sourceMode === 'audio') return; // 오디오 전용 모드일 때는 CC 무시
+    if (!sessionRunning || settings.sourceMode === 'audio') return;
 
     const raw = extractPageCaptionText();
     if (!raw || raw === lastRawCcText) return;
+
+    const now = Date.now();
+    const isRapidRolling =
+      now - lastRawChangeAt < 650 &&
+      lastRawCcText &&
+      raw.toLowerCase().startsWith(lastRawCcText.toLowerCase().slice(0, Math.min(10, lastRawCcText.length)));
+
     lastRawCcText = raw;
+    lastRawChangeAt = now;
 
-    // 유튜브 자동생성 라이브 자막처럼 한 단어씩 빠르게 붙는 경우 디바운스 처리
-    if (settings.displayMode !== 'ko-only' && lastTranslatedCcSource) {
-      // 이중자막 모드에서는 원문 변화를 먼저 부드럽게 반영
-      showSubtitle({
-        source: raw,
-        translation: currentRendered.translation || '번역 중...',
-        isFinal: false,
-        origin: 'cc'
-      });
+    if (ccStabilizeTimer) {
+      clearTimeout(ccStabilizeTimer);
+      ccStabilizeTimer = null;
     }
 
-    if (ccDebounceTimer) {
-      clearTimeout(ccDebounceTimer);
+    // 단어별 스트리밍 모드를 사용자가 강제로 켠 경우(stablePhraseMode === false)
+    if (settings.stablePhraseMode === false) {
+      ccStabilizeTimer = setTimeout(() => {
+        const delta = stripCommittedCcOverlap(lastRawCcText);
+        if (delta) {
+          rememberCommittedCc(delta);
+          requestCcTranslation(delta);
+        }
+      }, 240);
+      return;
     }
 
-    const wordDiff = Math.abs(raw.split(/\s+/).length - lastTranslatedCcSource.split(/\s+/).length);
-    const delay = wordDiff >= 5 ? 60 : 250;
+    // 기본 안정화 모드: 한 단어씩 번역하지 않고 1줄 분량 구절이 완성되거나 발화 호흡이 멈췄을 때 한 번만 깔끔하게 고정 번역!
+    const uncommitted = stripCommittedCcOverlap(raw);
+    if (!uncommitted) return;
 
-    ccDebounceTimer = setTimeout(() => {
-      requestCcTranslation(raw);
-    }, delay);
+    if (isPhraseReadyForCommit(uncommitted)) {
+      // 어절 중간이 잘리지 않도록 마지막 공백까지만 깔끔하게 확정
+      let toSend = uncommitted;
+      if (isRapidRolling && !/[.?!。？！]$/.test(uncommitted)) {
+        const lastSpace = uncommitted.lastIndexOf(' ');
+        if (lastSpace >= Math.floor(uncommitted.length * 0.6)) {
+          toSend = uncommitted.slice(0, lastSpace).trim();
+        }
+      }
+      if (toSend) {
+        rememberCommittedCc(toSend);
+        requestCcTranslation(toSend);
+      }
+      // 남은 꼬리 단어들은 다음 휴지기 타이머에서 처리
+      ccStabilizeTimer = setTimeout(() => {
+        const remain = stripCommittedCcOverlap(lastRawCcText);
+        if (remain) {
+          rememberCommittedCc(remain);
+          requestCcTranslation(remain);
+        }
+      }, 800);
+      return;
+    }
+
+    // 정적 블록 자막(넷플릭스, 일반 업로드 자막)은 340ms 후 바로 확정되고,
+    // 유튜브 자동생성 라이브 자막처럼 단어가 계속 붙는 중이면 멈출 때까지(780ms) 기다렸다가 한 번에 번역!
+    const waitMs = isRapidRolling ? 780 : 340;
+    ccStabilizeTimer = setTimeout(() => {
+      const cleanChunk = stripCommittedCcOverlap(lastRawCcText);
+      if (cleanChunk) {
+        rememberCommittedCc(cleanChunk);
+        requestCcTranslation(cleanChunk);
+      }
+    }, waitMs);
   }
 
   function requestCcTranslation(textToTranslate) {
     if (!sessionRunning || !textToTranslate) return;
     const seq = ++ccReqSeq;
-    lastTranslatedCcSource = textToTranslate;
 
-    chrome.runtime.sendMessage(
-      {
-        type: 'TRANSLATE_CC_TEXT',
-        text: textToTranslate
-      },
-      (res) => {
-        if (chrome.runtime.lastError) return;
-        // 더 최신 자막 요청이 이미 출발했다면 이전 응답으로 덮어쓰지 않음
-        if (seq < ccReqSeq) return;
-        if (!res?.ok || !res.result) return;
+    const fetchPromise = new Promise((resolve) => {
+      chrome.runtime.sendMessage(
+        {
+          type: 'TRANSLATE_CC_TEXT',
+          text: textToTranslate
+        },
+        (res) => {
+          if (chrome.runtime.lastError || !res?.ok || !res.result) {
+            resolve(null);
+            return;
+          }
+          resolve({ result: res.result, seq });
+        }
+      );
+    });
 
-        showSubtitle({
-          source: res.result.source,
-          translation: res.result.translation,
-          isFinal: true,
-          origin: 'cc'
-        });
-      }
-    );
+    // 네트워크 응답 속도 차이로 1줄과 2줄 순서가 뒤바뀌지 않도록 엄격한 발화 순서(FIFO) 보장
+    ccOrderChain = ccOrderChain.then(async () => {
+      const payload = await fetchPromise;
+      if (!payload || !sessionRunning) return;
+      const isTwoLine = (settings.twoLineMode || 'page') !== 'classic';
+      if (!isTwoLine && payload.seq < ccReqSeq) return;
+
+      showSubtitle({
+        source: payload.result.source,
+        translation: payload.result.translation,
+        isFinal: true,
+        origin: 'cc'
+      });
+    });
   }
 
   function startCcWatcher() {
@@ -951,7 +1380,6 @@
       });
     }
 
-    // HTML5 textTracks cuechange 폴링 백업
     ccPollInterval = setInterval(checkAndTranslatePageCc, 350);
   }
 
@@ -964,18 +1392,26 @@
       clearInterval(ccPollInterval);
       ccPollInterval = null;
     }
-    if (ccDebounceTimer) {
-      clearTimeout(ccDebounceTimer);
-      ccDebounceTimer = null;
+    if (ccStabilizeTimer) {
+      clearTimeout(ccStabilizeTimer);
+      ccStabilizeTimer = null;
     }
     lastRawCcText = '';
-    lastTranslatedCcSource = '';
+    committedCcTail = '';
   }
 
   // ==================== 세션 시작 / 종료 처리 ====================
   async function handleSessionStateChange(running) {
     sessionRunning = Boolean(running);
     settings = await Shared.getSettings();
+
+    if (queueTimer) {
+      clearTimeout(queueTimer);
+      queueTimer = null;
+    }
+    incomingQueue = [];
+    twoLineSlots = [null, null];
+    classicRendered = { source: '', translation: '', isFinal: true };
 
     if (sessionRunning) {
       ensureOverlayDom();
@@ -988,7 +1424,7 @@
           ? '외국어 자막(CC) 대기 중...'
           : settings.sourceMode === 'audio'
           ? '실시간 오디오 번역 연결 중...'
-          : '실시간 자막 준비 완료 (CC 자동 감지 + 오디오 인식)';
+          : '2줄 고정 자막 준비 완료 (1줄 → 2줄 순차 고정)';
       showStatusNotice(settings.sourceMode === 'cc' ? 'cc' : 'active', startMsg);
       startCcWatcher();
     } else {
@@ -1000,7 +1436,6 @@
       if (historyDrawerEl) {
         toggleHistoryDrawer(false);
       }
-      currentRendered = { source: '', translation: '', isFinal: true };
     }
   }
 

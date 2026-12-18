@@ -89,7 +89,11 @@
         <input type="text" id="contextHint" placeholder="예: FPS 게임 방송, IT 키노트 발표, 반말/구어체 번역" />
       </div>
 
-      <div class="check-row">
+      <div class="check-row" style="flex-direction: column; align-items: flex-start; gap: 6px;">
+        <label class="toggle-line">
+          <input type="checkbox" id="stablePhraseMode" />
+          <span>단어별 변환 끄기 (구절·문장 단위로 번역 고정 표시)</span>
+        </label>
         <label class="toggle-line">
           <input type="checkbox" id="hideNativeCC" />
           <span>사이트 원본 자막(CC) 화면에서 숨기기</span>
@@ -111,10 +115,38 @@
 
       <div class="grid-2">
         <div class="field">
+          <label for="twoLineMode">2줄 · 박스 고정 방식</label>
+          <select id="twoLineMode">
+            <option value="page">2줄 순차 고정 (1줄→2줄 추천)</option>
+            <option value="rollup">2줄 롤업 (아랫줄→윗줄 이동)</option>
+            <option value="classic">단일 박스 모드</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="boxTextAlign">고정 박스 글자 정렬</label>
+          <select id="boxTextAlign">
+            <option value="left">왼쪽 고정 (시작점 흔들림 없음)</option>
+            <option value="center">가운데 정렬</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="label-row">
+          <label for="fixedBoxWidthPx">고정 자막 박스 가로 너비</label>
+          <span id="fixedBoxWidthVal" class="val-tag">700px</span>
+        </div>
+        <div class="color-slider">
+          <input type="range" id="fixedBoxWidthPx" min="420" max="1100" step="20" />
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
           <label for="displayMode">자막 표시 구성 (Alt+B)</label>
           <select id="displayMode">
+            <option value="ko-only">한국어 번역만 (2줄 가독성 추천)</option>
             <option value="bilingual">원문 + 한국어 이중 자막</option>
-            <option value="ko-only">한국어 번역만 표시</option>
             <option value="source-only">원문만 표시</option>
           </select>
         </div>

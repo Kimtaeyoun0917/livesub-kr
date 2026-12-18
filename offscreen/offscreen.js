@@ -162,7 +162,7 @@
     });
   }
 
-  function scheduleLiveCommit(delayMs = 1500) {
+  function scheduleLiveCommit(delayMs = 1150) {
     if (liveAssembler.commitTimer) {
       clearTimeout(liveAssembler.commitTimer);
     }
@@ -178,18 +178,94 @@
     return (prev + fragment).replace(/\s{2,}/g, ' ');
   }
 
-  function shouldAutoSplitSentence(koText, srcText) {
-    const active = koText || srcText;
-    if (!active) return false;
-    // 너무 길어지면 가독성을 위해 화면 줄바꿈 단위로 확정
-    if (active.length >= 78) return true;
-    if (active.length >= 28 && /[.?!。？！]$/.test(active.trim())) {
-      return true;
+  // 한국어 1줄 분량이 알맞게 찼을 때 자연스러운 어절/구절 경계 인덱스를 찾아 잘라냄 (한 번 나간 줄은 절대 다시 안 바뀜!)
+  function findNaturalKoreanLineCut(koText) {
+    if (!koText || koText.length < 14) return -1;
+
+    // 1순위: 문장 종결 부호 (. ? ! 。 ？ ！)가 12자 이상에서 등장한 경우
+    const punctMatch = koText.slice(11).match(/[.?!。？！](\s|$)/);
+    if (punctMatch && punctMatch.index !== undefined) {
+      return 11 + punctMatch.index + 1;
     }
-    if (koText.length >= 30 && /(다\.|요\.|죠\.|네\.|까\?|야!)$/.test(koText.trim())) {
-      return true;
+
+    // 아직 22자 미만이면 조금만 더 모아서 1줄을 채움
+    if (koText.length < 22) return -1;
+
+    // 2순위: 18~35자 구간의 자연스러운 연결어미 / 쉼표 경계
+    const windowEnd = Math.min(koText.length, 36);
+    const clauseSlice = koText.slice(16, windowEnd);
+    const clauseRegex = /(,\s|고\s|서\s|면\s|는데\s|지만\s|니까\s|거든요\s|잖아요\s|요\s|다\s|죠\s|네\s|며\s|면서\s)/g;
+    let lastClauseEnd = -1;
+    let m;
+    while ((m = clauseRegex.exec(clauseSlice)) !== null) {
+      lastClauseEnd = 16 + m.index + m[0].length;
     }
-    return false;
+    if (lastClauseEnd > 0) {
+      return lastClauseEnd;
+    }
+
+    // 3순위: 30자 이상 쌓였을 때 가장 가까운 어절(띄어쓰기) 경계에서 1줄 확정
+    if (koText.length >= 31) {
+      const spaceIdx = koText.lastIndexOf(' ', 34);
+      if (spaceIdx >= 16) {
+        return spaceIdx + 1;
+      }
+      if (koText.length >= 36) {
+        return 34;
+      }
+    }
+
+    return -1;
+  }
+
+  function sliceProportionalSource(srcText, cutRatio) {
+    if (!srcText) return { head: '', tail: '' };
+    if (cutRatio >= 0.92) return { head: srcText.trim(), tail: '' };
+    const approxIdx = Math.max(1, Math.floor(srcText.length * cutRatio));
+    const spaceAfter = srcText.indexOf(' ', approxIdx);
+    const spaceBefore = srcText.lastIndexOf(' ', approxIdx);
+    let splitAt = approxIdx;
+    if (spaceBefore > 0 && approxIdx - spaceBefore <= 12) {
+      splitAt = spaceBefore;
+    } else if (spaceAfter > 0 && spaceAfter - approxIdx <= 12) {
+      splitAt = spaceAfter;
+    }
+    return {
+      head: srcText.slice(0, splitAt).trim(),
+      tail: srcText.slice(splitAt).trimStart()
+    };
+  }
+
+  // 구절 단위로 완성된 1줄이 있으면 확정(isFinal: true)으로 내보내고 나머지는 다음 줄 버퍼에 유지
+  function flushCompletedLiveClauses() {
+    let flushedAny = false;
+    while (true) {
+      const ko = liveAssembler.translation;
+      const cutIdx = findNaturalKoreanLineCut(ko);
+      if (cutIdx <= 0) break;
+
+      const emittedKo = ko.slice(0, cutIdx).trim();
+      const restKo = ko.slice(cutIdx).trimStart();
+      const ratio = ko.length > 0 ? cutIdx / ko.length : 1;
+      const { head: emittedSrc, tail: restSrc } = sliceProportionalSource(liveAssembler.source, ratio);
+
+      liveAssembler.translation = restKo;
+      liveAssembler.source = restSrc;
+
+      if (emittedKo) {
+        flushedAny = true;
+        notifyBackground({
+          type: 'OFFSCREEN_SUBTITLE',
+          origin: 'audio',
+          engine: 'live-translate',
+          source: emittedSrc,
+          translation: emittedKo,
+          isFinal: true,
+          timestamp: Date.now()
+        });
+      }
+    }
+    return flushedAny;
   }
 
   // ==================== Engine A: Gemini 3.5 Live Translate WebSocket ====================
@@ -329,19 +405,29 @@
         }
 
         if (updated) {
-          if (shouldAutoSplitSentence(liveAssembler.translation, liveAssembler.source)) {
-            commitLiveSubtitle();
+          const useStable = captureState.settings.stablePhraseMode !== false;
+          if (useStable) {
+            // 단어별로 깜빡이며 글자가 바뀌지 않도록 1줄 구절이 완성되었을 때만 고정 자막으로 배출
+            flushCompletedLiveClauses();
+            // 말이 잠시 멈추면(1.1초) 남은 구절을 확정 배출
+            if (liveAssembler.translation.trim() || liveAssembler.source.trim()) {
+              scheduleLiveCommit(1100);
+            }
           } else {
-            notifyBackground({
-              type: 'OFFSCREEN_SUBTITLE',
-              origin: 'audio',
-              engine: 'live-translate',
-              source: liveAssembler.source.trim(),
-              translation: liveAssembler.translation.trim(),
-              isFinal: false,
-              timestamp: Date.now()
-            });
-            scheduleLiveCommit(1650);
+            // 사용자가 실시간 단어 스트리밍을 켠 경우
+            flushCompletedLiveClauses();
+            if (liveAssembler.translation.trim() || liveAssembler.source.trim()) {
+              notifyBackground({
+                type: 'OFFSCREEN_SUBTITLE',
+                origin: 'audio',
+                engine: 'live-translate',
+                source: liveAssembler.source.trim(),
+                translation: liveAssembler.translation.trim(),
+                isFinal: false,
+                timestamp: Date.now()
+              });
+              scheduleLiveCommit(1400);
+            }
           }
         }
 

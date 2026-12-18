@@ -14,17 +14,23 @@
     playTranslatedAudio: false, // Live Translate 한국어 음성 더빙 재생 여부 (기본 꺼짐: 자막만 표시)
     passthroughVolume: 1.0, // 원본 영상 소리 볼륨 (0.0 ~ 1.0)
 
-    // 표시 구성 (이중 자막 등)
-    displayMode: 'bilingual', // 'bilingual' (원문+한국어) | 'ko-only' (한국어만) | 'source-only' (원문만)
+    // 표시 구성 (이중 자막 & 2줄 고정 박스 등)
+    displayMode: 'ko-only', // 읽기 편한 2줄 한국어 집중을 기본으로 하되 언제든 'bilingual'(원문+한국어) 전환 가능
     bilingualOrder: 'ko-first', // 'ko-first' (한국어 위, 원문 아래) | 'source-first' (원문 위, 한국어 아래)
-    autoHideSec: 7, // 자막 자동 숨김 시간 (0이면 다음 자막까지 계속 유지)
+    twoLineMode: 'page', // 'page' (1줄 채운 뒤 2줄 고정 후 전환 - 기본) | 'rollup' (2줄 롤업) | 'classic' (단일 가변 박스)
+    fixedBoxMode: true, // 자막 길이와 상관없이 박스 위치·가로폭·높이 고정
+    fixedBoxWidthPx: 700, // 고정 박스 가로 너비 (px)
+    boxTextAlign: 'left', // 'left' (시작 위치 완전 고정) | 'center' (가운데 정렬)
+    stablePhraseMode: true, // 한 단어씩 바뀌는 깜빡임 방지: 구절/문장 단위로 완성된 번역만 고정 표시
+    minLineHoldMs: 1400, // 줄이 바뀔 때 최소 읽기 유지 시간 (ms)
+    autoHideSec: 8, // 자막 자동 숨김 시간 (0이면 다음 자막까지 계속 유지)
     maxBoxWidthPercent: 78, // 화면 대비 자막 박스 최대 너비 (%)
     lockPosition: false, // 드래그 위치 잠금 여부
     showFloatingToolbar: true, // 마우스 호버 시 미니 컨트롤 바 표시
 
     // 위치 (화면 대비 백분율 좌표 - 전체화면 전환 시에도 비율 유지)
     posXPercent: 50,
-    posYPercent: 86,
+    posYPercent: 84,
 
     // 스타일 커스텀
     preset: 'netflix', // 'netflix' | 'youtube' | 'broadcast' | 'glass' | 'custom'

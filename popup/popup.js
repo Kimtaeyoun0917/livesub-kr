@@ -56,9 +56,15 @@
     document.getElementById('audioEngine').value = settings.audioEngine || 'live-translate';
     document.getElementById('sourceLang').value = settings.sourceLang || 'auto';
     document.getElementById('contextHint').value = settings.contextHint || '';
+    document.getElementById('stablePhraseMode').checked = settings.stablePhraseMode !== false;
     document.getElementById('hideNativeCC').checked = Boolean(settings.hideNativeCC);
 
-    document.getElementById('displayMode').value = settings.displayMode || 'bilingual';
+    document.getElementById('twoLineMode').value = settings.twoLineMode || 'page';
+    document.getElementById('boxTextAlign').value = settings.boxTextAlign || 'left';
+    document.getElementById('fixedBoxWidthPx').value = settings.fixedBoxWidthPx ?? 700;
+    document.getElementById('fixedBoxWidthVal').textContent = `${settings.fixedBoxWidthPx ?? 700}px`;
+
+    document.getElementById('displayMode').value = settings.displayMode || 'ko-only';
     document.getElementById('bilingualOrder').value = settings.bilingualOrder || 'ko-first';
     document.getElementById('fontFamily').value =
       settings.fontFamily || Shared.FONT_OPTIONS[0].value;
@@ -182,6 +188,10 @@
     settings = await Shared.saveSettings({ contextHint: e.target.value.trim() });
   });
 
+  document.getElementById('stablePhraseMode').addEventListener('change', async (e) => {
+    settings = await Shared.saveSettings({ stablePhraseMode: e.target.checked });
+  });
+
   document.getElementById('hideNativeCC').addEventListener('change', async (e) => {
     settings = await Shared.saveSettings({ hideNativeCC: e.target.checked });
   });
@@ -199,12 +209,21 @@
   });
 
   // 스타일 개별 컨트롤 실시간 저장
-  ['displayMode', 'bilingualOrder', 'fontFamily', 'textOutline'].forEach((id) => {
+  ['twoLineMode', 'boxTextAlign', 'displayMode', 'bilingualOrder', 'fontFamily', 'textOutline'].forEach((id) => {
     document.getElementById(id).addEventListener('change', async (e) => {
       const extra = id === 'textOutline' ? { preset: 'custom' } : {};
+      if (id === 'twoLineMode') {
+        extra.fixedBoxMode = e.target.value !== 'classic' ? true : settings.fixedBoxMode;
+      }
       settings = await Shared.saveSettings({ [id]: e.target.value, ...extra });
       syncInputsFromSettings();
     });
+  });
+
+  document.getElementById('fixedBoxWidthPx').addEventListener('input', async (e) => {
+    const val = Number(e.target.value);
+    document.getElementById('fixedBoxWidthVal').textContent = `${val}px`;
+    settings = await Shared.saveSettings({ fixedBoxWidthPx: val, fixedBoxMode: true });
   });
 
   document.getElementById('koFontSize').addEventListener('input', async (e) => {
@@ -236,7 +255,7 @@
   });
 
   document.getElementById('btnResetPosition').addEventListener('click', async () => {
-    settings = await Shared.saveSettings({ posXPercent: 50, posYPercent: 86 });
+    settings = await Shared.saveSettings({ posXPercent: 50, posYPercent: 84 });
     showBanner('자막 위치를 화면 하단 중앙으로 초기화했습니다.', true);
   });
 

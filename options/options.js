@@ -10,8 +10,12 @@
   const previewSecondary = document.getElementById('previewSecondary');
   const toastEl = document.getElementById('toast');
 
-  const SAMPLE_KO = '여러분 오늘 라이브 스트리밍에 오신 것을 환영합니다!';
-  const SAMPLE_SRC = "Welcome everyone to today's live stream broadcast!";
+  const SAMPLE_KO_1 = '여러분 오늘 해외 라이브 방송에 오신 것을 환영합니다.';
+  const SAMPLE_KO_2 = '이제 자막 위치가 흔들리지 않고 1줄 뒤 2줄이 고정됩니다!';
+  const SAMPLE_SRC_1 = 'Welcome everyone to our live broadcast today.';
+  const SAMPLE_SRC_2 = 'Now subtitles stay fixed and fill line 1 then line 2!';
+  let simStep = 2; // 1: 1줄만 채워진 상태, 2: 1줄+2줄 모두 채워진 상태
+  let simTimer = null;
 
   function notifySaved(msg = '설정이 실시간 저장되었습니다') {
     toastEl.textContent = msg;
@@ -32,10 +36,21 @@
   }
 
   function renderPreview() {
-    previewWrapper.style.left = `${settings.posXPercent ?? 50}%`;
-    previewWrapper.style.top = `${Math.min(88, Math.max(15, settings.posYPercent ?? 82))}%`;
-    previewWrapper.style.maxWidth = `${settings.maxBoxWidthPercent ?? 78}%`;
+    const isTwoLine = (settings.twoLineMode || 'page') !== 'classic';
+    const isFixed = settings.fixedBoxMode !== false || isTwoLine;
 
+    previewWrapper.style.left = `${settings.posXPercent ?? 50}%`;
+    previewWrapper.style.top = `${Math.min(86, Math.max(18, settings.posYPercent ?? 82))}%`;
+    if (isFixed) {
+      previewWrapper.style.width = `min(${settings.fixedBoxWidthPx ?? 700}px, 90%)`;
+      previewWrapper.style.maxWidth = '90%';
+    } else {
+      previewWrapper.style.width = 'max-content';
+      previewWrapper.style.maxWidth = `${settings.maxBoxWidthPercent ?? 78}%`;
+    }
+
+    previewBox.style.width = isFixed ? '100%' : 'auto';
+    previewBox.style.textAlign = isFixed ? (settings.boxTextAlign || 'left') : 'center';
     previewBox.style.fontFamily = settings.fontFamily;
     previewBox.style.backgroundColor = Shared.hexToRgba(settings.bgColor, settings.bgOpacity);
     previewBox.style.backdropFilter =
@@ -45,27 +60,36 @@
     previewBox.style.lineHeight = String(settings.lineHeight ?? 1.4);
     previewBox.style.textShadow = Shared.getTextShadowCss(settings.textOutline);
 
-    const applyLine = (el, txt, size, weight, color) => {
-      el.textContent = txt;
+    const applyLine = (el, txt, size, weight, color, reserveEmpty = false) => {
+      el.textContent = txt || (reserveEmpty ? '\u00A0' : '');
       el.style.fontSize = `${size}px`;
       el.style.fontWeight = String(weight);
       el.style.color = color;
-      el.style.display = txt ? 'block' : 'none';
+      el.style.opacity = txt ? '1' : '0';
+      el.style.display = txt || reserveEmpty ? 'block' : 'none';
     };
 
-    if (settings.displayMode === 'ko-only') {
-      applyLine(previewPrimary, SAMPLE_KO, settings.koFontSize, settings.koFontWeight, settings.koColor);
+    if (isTwoLine && settings.displayMode !== 'bilingual') {
+      const l1 = settings.displayMode === 'source-only' ? SAMPLE_SRC_1 : SAMPLE_KO_1;
+      const l2 = simStep >= 2 ? (settings.displayMode === 'source-only' ? SAMPLE_SRC_2 : SAMPLE_KO_2) : '';
+      const sz = settings.displayMode === 'source-only' ? settings.srcFontSize : settings.koFontSize;
+      const col = settings.displayMode === 'source-only' ? settings.srcColor : settings.koColor;
+      applyLine(previewPrimary, l1, sz, settings.koFontWeight, col, true);
+      applyLine(previewSecondary, l2, sz, settings.koFontWeight, col, true);
+      previewSecondary.style.marginTop = '6px';
+    } else if (settings.displayMode === 'ko-only') {
+      applyLine(previewPrimary, SAMPLE_KO_1, settings.koFontSize, settings.koFontWeight, settings.koColor);
       applyLine(previewSecondary, '', settings.srcFontSize, '500', settings.srcColor);
     } else if (settings.displayMode === 'source-only') {
-      applyLine(previewPrimary, SAMPLE_SRC, settings.srcFontSize, '500', settings.srcColor);
+      applyLine(previewPrimary, SAMPLE_SRC_1, settings.srcFontSize, '500', settings.srcColor);
       applyLine(previewSecondary, '', settings.koFontSize, settings.koFontWeight, settings.koColor);
     } else if (settings.bilingualOrder === 'source-first') {
-      applyLine(previewPrimary, SAMPLE_SRC, settings.srcFontSize, '500', settings.srcColor);
-      applyLine(previewSecondary, SAMPLE_KO, settings.koFontSize, settings.koFontWeight, settings.koColor);
+      applyLine(previewPrimary, SAMPLE_SRC_1, settings.srcFontSize, '500', settings.srcColor);
+      applyLine(previewSecondary, SAMPLE_KO_1, settings.koFontSize, settings.koFontWeight, settings.koColor);
       previewSecondary.style.marginTop = '4px';
     } else {
-      applyLine(previewPrimary, SAMPLE_KO, settings.koFontSize, settings.koFontWeight, settings.koColor);
-      applyLine(previewSecondary, SAMPLE_SRC, settings.srcFontSize, '500', settings.srcColor);
+      applyLine(previewPrimary, SAMPLE_KO_1, settings.koFontSize, settings.koFontWeight, settings.koColor);
+      applyLine(previewSecondary, SAMPLE_SRC_1, settings.srcFontSize, '500', settings.srcColor);
       previewSecondary.style.marginTop = '4px';
     }
 
@@ -92,10 +116,20 @@
     document.getElementById('volVal').textContent = volPct;
 
     document.getElementById('contextHint').value = settings.contextHint || '';
+    document.getElementById('stablePhraseMode').checked = settings.stablePhraseMode !== false;
     document.getElementById('hideNativeCC').checked = Boolean(settings.hideNativeCC);
     document.getElementById('playTranslatedAudio').checked = Boolean(settings.playTranslatedAudio);
 
-    document.getElementById('displayMode').value = settings.displayMode || 'bilingual';
+    document.getElementById('twoLineMode').value = settings.twoLineMode || 'page';
+    document.getElementById('boxTextAlign').value = settings.boxTextAlign || 'left';
+    document.getElementById('fixedBoxWidthPx').value = settings.fixedBoxWidthPx ?? 700;
+    document.getElementById('fixedWidthVal').textContent = settings.fixedBoxWidthPx ?? 700;
+
+    const holdMs = Number(settings.minLineHoldMs ?? 1400);
+    document.getElementById('minLineHoldMs').value = holdMs;
+    document.getElementById('minHoldVal').textContent = (holdMs / 1000).toFixed(1);
+
+    document.getElementById('displayMode').value = settings.displayMode || 'ko-only';
     document.getElementById('bilingualOrder').value = settings.bilingualOrder || 'ko-first';
     document.getElementById('fontFamily').value = settings.fontFamily || Shared.FONT_OPTIONS[0].value;
     document.getElementById('koFontWeight').value = String(settings.koFontWeight || '700');
@@ -130,6 +164,7 @@
     document.getElementById('autoHideSec').value = hideVal;
     document.getElementById('autoHideVal').textContent = hideVal === 0 ? '계속 유지' : `${hideVal}초`;
 
+    document.getElementById('fixedBoxMode').checked = settings.fixedBoxMode !== false;
     document.getElementById('backdropBlur').checked = Boolean(settings.backdropBlur);
     document.getElementById('showFloatingToolbar').checked = Boolean(settings.showFloatingToolbar);
     document.getElementById('lockPosition').checked = Boolean(settings.lockPosition);
@@ -221,10 +256,26 @@
     );
   });
 
+  // 1줄 → 2줄 순차 채움 시연 버튼
+  document.getElementById('btnSimTwoLine').addEventListener('click', () => {
+    if (simTimer) clearTimeout(simTimer);
+    simStep = 1;
+    renderPreview();
+    simTimer = setTimeout(() => {
+      simStep = 2;
+      renderPreview();
+    }, 1100);
+  });
+
   // 셀렉트 & 텍스트 컨트롤
-  ['sourceMode', 'audioEngine', 'flashModel', 'sourceLang', 'displayMode', 'bilingualOrder', 'fontFamily'].forEach((id) => {
+  ['sourceMode', 'audioEngine', 'flashModel', 'sourceLang', 'twoLineMode', 'boxTextAlign', 'displayMode', 'bilingualOrder', 'fontFamily'].forEach((id) => {
     document.getElementById(id).addEventListener('change', (e) => {
-      updatePatch({ [id]: e.target.value });
+      const patch = { [id]: e.target.value };
+      if (id === 'twoLineMode' && e.target.value !== 'classic') {
+        patch.fixedBoxMode = true;
+      }
+      updatePatch(patch);
+      fillForm();
     });
   });
 
@@ -239,10 +290,22 @@
   });
 
   // 체크박스
-  ['hideNativeCC', 'playTranslatedAudio', 'backdropBlur', 'showFloatingToolbar', 'lockPosition'].forEach((id) => {
+  ['stablePhraseMode', 'hideNativeCC', 'playTranslatedAudio', 'fixedBoxMode', 'backdropBlur', 'showFloatingToolbar', 'lockPosition'].forEach((id) => {
     document.getElementById(id).addEventListener('change', (e) => {
       updatePatch({ [id]: e.target.checked });
     });
+  });
+
+  document.getElementById('fixedBoxWidthPx').addEventListener('input', (e) => {
+    const v = Number(e.target.value);
+    document.getElementById('fixedWidthVal').textContent = v;
+    updatePatch({ fixedBoxWidthPx: v, fixedBoxMode: true });
+  });
+
+  document.getElementById('minLineHoldMs').addEventListener('input', (e) => {
+    const v = Number(e.target.value);
+    document.getElementById('minHoldVal').textContent = (v / 1000).toFixed(1);
+    updatePatch({ minLineHoldMs: v });
   });
 
   // 슬라이더 & 컬러

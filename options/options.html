@@ -24,7 +24,7 @@
     <!-- 상단 고정: 실시간 인터랙티브 자막 미리보기 -->
     <section class="preview-card">
       <div class="preview-topbar">
-        <span>실시간 자막 미리보기 (마우스로 자막을 직접 드래그해보세요)</span>
+        <span>실시간 자막 미리보기 (마우스로 드래그 가능 · <button type="button" id="btnSimTwoLine" class="pill" style="margin-left:6px;">▶ 1줄→2줄 채움 시연</button>)</span>
         <div class="preset-pills">
           <button type="button" class="pill" data-preset="netflix">넷플릭스 시네마</button>
           <button type="button" class="pill" data-preset="youtube">유튜브 클래식</button>
@@ -131,6 +131,10 @@
 
         <div class="checks-wrap">
           <label class="chk">
+            <input type="checkbox" id="stablePhraseMode" />
+            <span>단어별 실시간 변환 끄기 — 구절·1줄 단위로 완성된 번역만 흔들림 없이 고정 표시 (강력 추천)</span>
+          </label>
+          <label class="chk">
             <input type="checkbox" id="hideNativeCC" />
             <span>사이트 자체 원본 자막(CC) 화면에서 숨기기 (자막 겹침 방지)</span>
           </label>
@@ -143,14 +147,45 @@
 
       <!-- 카드 2: 자막 디자인 · 레이아웃 커스텀 -->
       <section class="card">
-        <h2>2. 자막 디자인 · 이중 자막 · 레이아웃</h2>
+        <h2>2. 2줄 고정 박스 · 자막 디자인 커스텀</h2>
+
+        <div class="two-col">
+          <div class="form-row">
+            <label for="twoLineMode">2줄 자막 채움 · 전환 방식</label>
+            <select id="twoLineMode">
+              <option value="page">2줄 순차 고정 (1줄 먼저 채운 뒤 2줄 표시 → 새 페이지 · 추천)</option>
+              <option value="rollup">2줄 롤업 (2줄째 자막이 1줄로 올라가고 새 줄이 아래에 고정)</option>
+              <option value="classic">단일 박스 모드 (기존 방식)</option>
+            </select>
+          </div>
+
+          <div class="form-row">
+            <label for="boxTextAlign">고정 박스 내부 글자 정렬</label>
+            <select id="boxTextAlign">
+              <option value="left">왼쪽 정렬 고정 (글자 시작 위치가 절대 안 움직임 · 추천)</option>
+              <option value="center">가운데 정렬</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="form-row">
+            <label for="fixedBoxWidthPx">고정 자막 박스 가로 너비 (<span id="fixedWidthVal">700</span>px)</label>
+            <input type="range" id="fixedBoxWidthPx" min="420" max="1100" step="20" />
+          </div>
+
+          <div class="form-row">
+            <label for="minLineHoldMs">2줄 완성 후 최소 읽기 유지 시간 (<span id="minHoldVal">1.4</span>초)</label>
+            <input type="range" id="minLineHoldMs" min="600" max="3500" step="100" />
+          </div>
+        </div>
 
         <div class="two-col">
           <div class="form-row">
             <label for="displayMode">표시 구성 (단축키 Alt+B)</label>
             <select id="displayMode">
+              <option value="ko-only">한국어 번역만 표시 (2줄 가독성 추천)</option>
               <option value="bilingual">원문 + 한국어 이중 자막</option>
-              <option value="ko-only">한국어 번역만 표시</option>
               <option value="source-only">원문만 표시</option>
             </select>
           </div>
@@ -247,6 +282,10 @@
         </div>
 
         <div class="checks-wrap">
+          <label class="chk">
+            <input type="checkbox" id="fixedBoxMode" />
+            <span>자막 박스 크기·위치 완전 고정 (자막이 나와도 박스가 늘어나거나 흔들리지 않음)</span>
+          </label>
           <label class="chk">
             <input type="checkbox" id="backdropBlur" />
             <span>자막 배경 유리 블러(Backdrop Blur) 효과 사용</span>
